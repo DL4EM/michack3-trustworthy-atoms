@@ -37,6 +37,8 @@ There is no single leaderboard number to maximize by abstaining. A system that a
 
 Noise variants are correlated observations of the same base scene. All must share one split. Report per-noise results and scene-level variation; any bootstrap/confidence intervals must resample scene groups, not individual variants. The ten experimental images are a small transfer demonstration, not a claim of universal robustness.
 
+For optional Wei transfer, use the [corrected raw subset and integrity guidance](../data/README.md#wei-integrity-notice): 94 metadata-experimental images for the audited snapshot, excluding `0145`–`0154` for every method. Freeze all choices before evaluating this subset. Resample repeated-label `group_id` values together and account for any further known scene dependencies; 94 images does not mean 94 independent acquisitions. Report any processed `/imgs` stress test separately, including its number of scenes and views.
+
 ## Prediction format
 
 CSV columns:

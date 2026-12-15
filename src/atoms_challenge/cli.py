@@ -32,7 +32,7 @@ def main(argv=None):
     p.add_argument("--allow-large", action="store_true")
     p = sub.add_parser(
         "prepare-wei",
-        help="Import an optional Wei download, experimental /raw images only",
+        help="Import Wei experimental /raw images, excluding known mismatched records",
     )
     p.add_argument("--source", required=True)
     p.add_argument(

@@ -1,5 +1,7 @@
 """Convert pinned public sources without running arbitrary pickle constructors."""
 
+import hashlib
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +10,11 @@ from .data import save_dataset, split_for_group, to_xy
 from .download import verify
 from .restricted_pickle import load, load_names
 from .sources import SOURCES
+
+
+# Identifies our audited download, not an author-confirmed reference checksum.
+WEI_AUDITED_SHA256 = "1734e92c976bc18369fd47bd1b2ab038ccf03c7b661d77167fa0d250d223312f"
+WEI_BAD_RAW_KEYS = frozenset(f"{i:04d}" for i in range(145, 155))
 
 
 def particlelocseg(path, out, kind="experimental", max_scenes=None, allow_large=False):
@@ -82,21 +89,33 @@ def particlelocseg(path, out, kind="experimental", max_scenes=None, allow_large=
 
 
 def wei(path, out, expected_sha256):
-    import hashlib
-
     import h5py
 
     checksum = hashlib.sha256()
     with Path(path).open("rb") as fh:
         for block in iter(lambda: fh.read(1024 * 1024), b""):
             checksum.update(block)
-    if checksum.hexdigest() != expected_sha256.lower():
+    source_sha256 = checksum.hexdigest()
+    if source_sha256 != expected_sha256.lower():
         raise ValueError(
             "Wei local SHA256 does not match the recorded download checksum"
         )
 
+    audited_snapshot = source_sha256 == WEI_AUDITED_SHA256
+    if not audited_snapshot:
+        warnings.warn(
+            "Wei file differs from the audited snapshot. The recorded checksum "
+            "verifies your local copy, not its scientific correctness. Check provenance "
+            "and coordinate overlays; the known raw-duplicate check still applies. "
+            "See data/README.md#wei-integrity-notice.",
+            UserWarning,
+            stacklevel=2,
+        )
+    exclusions = []
+
     def samples():
         with h5py.File(path, "r") as f:
+            raw_0144 = f["raw/0144"][()] if "raw/0144" in f else None
             table = f["metadata/table"]
             numbers = load_names(table.attrs["values_block_0_kind"])
             strings = load_names(table.attrs["values_block_1_kind"])
@@ -117,11 +136,27 @@ def wei(path, out, expected_sha256):
                 image = np.asarray(
                     f["raw"][key]
                 )  # do not silently substitute processed /imgs
+                if key in WEI_BAD_RAW_KEYS and (
+                    audited_snapshot
+                    or (raw_0144 is not None and np.array_equal(image, raw_0144))
+                ):
+                    exclusions.append(
+                        {
+                            "key": key,
+                            "reason": "/raw repeats /raw/0144 and is mismatched to this record's labels/calibration",
+                        }
+                    )
+                    continue
                 if image.shape != f["imgs"][key].shape:
                     raise ValueError(
                         "Wei /raw and /imgs shapes differ; verify coordinate registration before import"
                     )
                 xy = to_xy(f["coords"][key][()], image.shape, "xy")
+                # Repeated labels flag dependent variants. Ignore annotation order;
+                # different label sets are not proof of independent acquisitions.
+                ordered_xy = xy[np.lexsort((xy[:, 1], xy[:, 0]))].astype("<f8")
+                ordered_xy[ordered_xy == 0] = 0  # canonicalize signed zero
+                label_hash = hashlib.sha256(ordered_xy.tobytes()).hexdigest()
                 pixel_pm = next(
                     (v for k, v in meta.items() if k.lower().startswith("pixelsize")),
                     None,
@@ -135,7 +170,7 @@ def wei(path, out, expected_sha256):
                     image_id=f"wei-{key}",
                     image=image,
                     xy=xy,
-                    group_id="wei-experimental-transfer",
+                    group_id=f"wei-labels-{label_hash}",
                     split="test",
                     domain="experimental",
                     noise_level="original",
@@ -143,20 +178,35 @@ def wei(path, out, expected_sha256):
                     source="doi:10.18126/E73H-3W6N",
                 )
 
-    return save_dataset(
+    result = save_dataset(
         samples(),
         out,
         {
             "dataset": "Wei atom benchmark",
             "source": "https://doi.org/10.18126/E73H-3W6N",
             "license": "CC-BY-4.0",
-            "source_sha256": expected_sha256,
+            "source_sha256": source_sha256,
+            "source_bytes": Path(path).stat().st_size,
+            "matches_audited_snapshot": audited_snapshot,
+            "checksum_note": "Identifies the local download; not an author-confirmed reference checksum.",
             "image_key": "/raw",
+            "excluded_records": exclusions,
             "coordinate_order": "xy = column,row",
             "coordinate_unit": "pixel",
             "split_note": "Experimental-only evaluation; no training/development selection allowed.",
+            "grouping_note": "Identical coordinate sets share a group_id. Resample these groups together; merge further known dependencies. Distinct groups do not establish independent acquisitions.",
         },
     )
+    if exclusions:
+        warnings.warn(
+            f"Excluded {len(exclusions)} mismatched Wei /raw records: "
+            + ", ".join(item["key"] for item in exclusions)
+            + ". No /imgs substitution was made. Details are in metadata.json; "
+            "see data/README.md#wei-integrity-notice.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return result
 
 
 def demo(out):

@@ -47,6 +47,8 @@ Start with ten annotated ParticleLocSeg STEM images (**1.33 MB**) using the note
 
 The [controlled noise ladder](data/README.md#use-the-controlled-noise-ladder) adds 500 synthetic scenes with 12 noise variants each (**1.05 GB**). Keep variants of each scene in one split. The larger training set and Wei transfer dataset are optional.
 
+**Wei data correction:** the optional importer now excludes ten mismatched `/raw` records (`0145`–`0154`), leaving 94 images in the audited download. If you already prepared Wei data, pull this update and prepare it again in a new directory before scoring. See the [integrity notice and grouping guidance](data/README.md#wei-integrity-notice).
+
 ## What to submit
 
 1. A runnable method and environment instructions, with declared external training data/models.

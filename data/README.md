@@ -77,10 +77,42 @@ python -m atoms_challenge.cli prepare-wei --source /path/to/wei_atom.h5 --sha256
 python -m atoms_challenge.cli baseline --data data/prepared/wei-experimental --out outputs/wei-experimental
 ```
 
-The benchmark file has 299 images (104 experimental, 195 simulated in its metadata). The importer selects `Type` beginning `exp`, reads coordinates as `(x,y)`, and converts positive finite `pixelsize_pm` to nm by dividing by 1000. Missing calibration remains missing. It requires `/raw` and `/imgs` shapes to agree. Inspect reference-coordinate overlays on `/raw` and verify pixel calibration before interpreting transfer results; equal array shapes alone do not establish alignment.
+The audited benchmark file has 299 images (104 experimental, 195 simulated in its metadata). **The importer excludes ten mismatched raw records, leaving 94 experimental images for the main raw transfer result.** It does not replace them with processed images. Exclusions, source size/checksum and the audit-match status are recorded in `metadata.json`, and exclusions are printed as a warning. The importer selects `Type` beginning `exp`, reads coordinates as `(x,y)`, and converts positive finite `pixelsize_pm` to nm by dividing by 1000. Missing calibration remains missing. It requires `/raw` and `/imgs` shapes to agree. Inspect reference-coordinate overlays on `/raw` and verify pixel calibration before interpreting transfer results; equal array shapes alone do not establish alignment.
 
 These experimental labels are approximate hand-labelled/fitted references. Keep them evaluation-only. The file includes materials and acquisition conditions with different calibrations, so pooled pixel errors are not a common physical measurement. Report per-image nm errors where calibration exists, and stratify by material in your transfer results.
 
+### Wei integrity notice
+
+The locally audited MDF download is:
+
+| Property | Value |
+|---|---|
+| File | `wei_atom.h5` |
+| Size | 233,921,879 bytes |
+| SHA-256 | `1734e92c976bc18369fd47bd1b2ab038ccf03c7b661d77167fa0d250d223312f` |
+
+This checksum identifies our inspected copy; it is **not an author-confirmed reference checksum**. We do not have an author-confirmed corrected file. A mismatch with catalog size/checksum metadata should be reported, not silently treated as a successful catalog verification. Record the actual source URL and checksum used in your submission.
+
+In this copy, `/raw/0145`–`/raw/0154` are exact copies of `/raw/0144`, but their labels and pixel calibration describe a different scene: 146 coordinates at 10.95 pm/pixel, versus 297 coordinates at 15.46 pm/pixel for `0144`. Equal image shapes do not make those labels compatible. The importer excludes `0145`–`0154` and retains `0144`. Do not repair this by rescaling coordinates. All methods must use the same exclusions.
+
+A different file hash triggers a warning that the snapshot has not been audited. The importer also checks whether those ten keys still duplicate `/raw/0144`, so repacking the HDF5 file does not bypass this safeguard. A genuinely changed array is not excluded by key alone in an unknown snapshot; this does not establish that it is corrected. Review its provenance and overlays before evaluation.
+
+**If you already imported Wei data:** pull the update, reinstall if needed, and run preparation into a new directory, for example:
+
+```bash
+python -m pip install -e '.[wei]'
+python -m atoms_challenge.cli prepare-wei --source /path/to/wei_atom.h5 --sha256 THE_RECORDED_SHA256 --out data/prepared/wei-experimental-corrected
+python -m atoms_challenge.cli baseline --data data/prepared/wei-experimental-corrected --out outputs/wei-experimental-corrected
+```
+
+The original HDF5 file is not modified. Existing prepared files and results are not updated automatically. Check the new manifest has 94 images for the audited snapshot, then regenerate predictions/results against it; old predictions containing the excluded IDs will be rejected by the scorer.
+
+**Optional processed-image analysis:** `/imgs/0145`–`0154` contains distinct, progressively blurred views with one identical coordinate set. Inspect overlays and report this as a separate ten-view, one-scene stress test, not ten independent acquisitions. Across the remaining 94 experimental records, `/imgs` is consistent with linear intensity rescaling to 8-bit values (less than one 8-bit level of residual from min–max scaling). This preserves the pixel grid, but quantization can affect noise statistics and fitted positions. Declare `/imgs` explicitly and use the same inputs for every method; do not silently mix these results into the raw transfer score. The supplied importer continues to read `/raw` only.
+
+**Dependence and intervals:** repeated coordinate sets occur in `0000`–`0009`, `0023`–`0036`, and `0123`–`0130` plus `0144`. The excluded `0145`–`0154` also share one set. The importer now assigns matching coordinate sets the same `group_id` (ignoring annotation order). Keep each group together in resampling/confidence intervals; never split its variants between training and testing. This is a conservative dependence flag, not proof that different groups are independent. Merge additional known dependencies when appropriate. All imported Wei images remain evaluation-only.
+
+**Separate provenance issue:** `0131`–`0140` are labelled simulated, but their provenance conflicts with the experimental dose-series description in the paper. Do not relabel them by assumption or use them for training/transfer claims pending clarification. The experimental-only importer already omits them.
+
 ## Prepared format
 
-`manifest.csv` has `image_id,file,group_id,split,domain,noise_level,pixel_size_nm,source`. Each `images/<id>.npz` contains numeric arrays `image` (2D) and `xy` (N×2, column,row pixels); reads use `allow_pickle=False`. `metadata.json` identifies provenance, license, and preparation choices. All noise variants share a base-scene group. Blank calibration means unknown.
+`manifest.csv` has `image_id,file,group_id,split,domain,noise_level,pixel_size_nm,source`. Each `images/<id>.npz` contains numeric arrays `image` (2D) and `xy` (N×2, column,row pixels); reads use `allow_pickle=False`. `metadata.json` identifies provenance, license, and preparation choices. ParticleLocSeg noise variants share a base-scene group; Wei groups flag identical reference-coordinate sets as described above. Blank calibration means unknown.
